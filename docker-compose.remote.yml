@@ -1,0 +1,247 @@
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: unifix_user
+      POSTGRES_PASSWORD: CHANGE_ME
+      POSTGRES_DB: unifix_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+  backend:
+    build: ./backend
+    env_file:
+      - ./jitsi.env
+    command: gunicorn --preload --bind 0.0.0.0:5000 --workers 2 --worker-class gthread --threads 4 wsgi:app
+    ports:
+      - "5001:5000"
+    environment:
+      DATABASE_URL: postgresql://unifix_user:CHANGE_ME@db:5432/unifix_db
+      SECRET_KEY: CHANGE_ME
+      ZABBIX_N8N_WEBHOOK_URL: http://172.40.10.14:5678/webhook/zabbix-ai-remediation
+      APP_PUBLIC_URL: https://soporte.solucionesunifix.cl
+      JITSI_PUBLIC_URL: https://meet.solucionesunifix.cl
+      JITSI_ROOM_PREFIX: support
+      JITSI_JWT_SECRET: CHANGE_ME
+      JITSI_JWT_ISSUER: support-ticketera
+      JITSI_JWT_AUDIENCE: jitsi
+      JITSI_WEBHOOK_SECRET: CHANGE_ME
+      JITSI_TOKEN_TTL_SECONDS: CHANGE_ME
+      TICKET_HEALTH_SYNC_TOKEN: CHANGE_ME
+    depends_on:
+      - db
+    volumes:
+      - ./backend:/app
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:80"
+
+  pfsense-security-collector:
+    build: ./backend
+    command: python /app/scripts/pfsense_security_collector.py
+    restart: always
+    environment:
+      DATABASE_URL: postgresql://unifix_user:CHANGE_ME@db:5432/unifix_db
+      PFSENSE_TOP5_FEED_URL: http://172.40.10.14:8090/pfsense/top5-feed
+      PFSENSE_TOP5_POLL_SECONDS: 5
+      PFSENSE_TOP5_RETENTION_HOURS: 48
+    depends_on:
+      - db
+    volumes:
+      - ./backend:/app
+
+  jitsi-web:
+    image: jitsi/web:stable-10888
+    restart: always
+    ports:
+      - "8082:80"
+      - "8443:443"
+    env_file:
+      - ./jitsi.env
+    volumes:
+      - jitsi_web_config:/config
+      - jitsi_web_transcripts:/usr/share/jitsi-meet/transcripts
+      - ./jitsi/web/custom-config.js:/config/web/custom-config.js:ro
+      - ./jitsi/web/custom-interface_config.js:/config/web/custom-interface_config.js:ro
+    environment:
+      DISABLE_HTTPS: "1"
+      ENABLE_HTTP_REDIRECT: "0"
+      ENABLE_LETSENCRYPT: "0"
+      PUBLIC_URL: https://meet.solucionesunifix.cl
+      XMPP_DOMAIN: meet.solucionesunifix.cl
+      XMPP_SERVER: prosody
+      XMPP_BOSH_URL_BASE: http://prosody:5280
+      XMPP_GUEST_DOMAIN: guest.meet.solucionesunifix.cl
+      XMPP_AUTH_DOMAIN: auth.meet.solucionesunifix.cl
+      XMPP_MUC_DOMAIN: muc.meet.solucionesunifix.cl
+      XMPP_INTERNAL_MUC_DOMAIN: internal-muc.meet.solucionesunifix.cl
+    depends_on:
+      - prosody
+
+  prosody:
+    image: jitsi/prosody:stable-10888
+    restart: always
+    env_file:
+      - ./jitsi.env
+    environment:
+      ENABLE_AUTH: "1"
+      ENABLE_GUESTS: "0"
+      AUTH_TYPE: jwt
+      PUBLIC_URL: https://meet.solucionesunifix.cl
+      XMPP_DOMAIN: meet.solucionesunifix.cl
+      XMPP_AUTH_DOMAIN: auth.meet.solucionesunifix.cl
+      XMPP_GUEST_DOMAIN: guest.meet.solucionesunifix.cl
+      XMPP_MUC_DOMAIN: muc.meet.solucionesunifix.cl
+      XMPP_INTERNAL_MUC_DOMAIN: internal-muc.meet.solucionesunifix.cl
+      JICOFO_COMPONENT_SECRET: CHANGE_ME
+      JICOFO_AUTH_PASSWORD: CHANGE_ME
+      JVB_AUTH_PASSWORD: CHANGE_ME
+      JWT_APP_ID: support-ticketera
+      JWT_APP_SECRET: CHANGE_ME
+    volumes:
+      - jitsi_prosody_config:/config
+      - jitsi_prosody_data:/var/lib/prosody
+    ports:
+      - "5222:5222"
+
+  jicofo:
+    image: jitsi/jicofo:stable-10888
+    restart: always
+    env_file:
+      - ./jitsi.env
+    environment:
+      ENABLE_AUTH: "1"
+      AUTH_TYPE: jwt
+      PUBLIC_URL: https://meet.solucionesunifix.cl
+      XMPP_DOMAIN: meet.solucionesunifix.cl
+      XMPP_AUTH_DOMAIN: auth.meet.solucionesunifix.cl
+      XMPP_INTERNAL_MUC_DOMAIN: internal-muc.meet.solucionesunifix.cl
+      JICOFO_COMPONENT_SECRET: CHANGE_ME
+      JICOFO_AUTH_PASSWORD: CHANGE_ME
+      JVB_AUTH_PASSWORD: CHANGE_ME
+      JWT_APP_ID: support-ticketera
+      JWT_APP_SECRET: CHANGE_ME
+    volumes:
+      - jicofo_config:/config
+    depends_on:
+      - prosody
+
+  jvb:
+    image: jitsi/jvb:stable-10888
+    restart: always
+    env_file:
+      - ./jitsi.env
+    environment:
+      XMPP_DOMAIN: meet.solucionesunifix.cl
+      XMPP_AUTH_DOMAIN: auth.meet.solucionesunifix.cl
+      XMPP_INTERNAL_MUC_DOMAIN: internal-muc.meet.solucionesunifix.cl
+      XMPP_BOSH_URL_BASE: http://prosody:5280
+      JVB_AUTH_PASSWORD: CHANGE_ME
+      JICOFO_AUTH_PASSWORD: CHANGE_ME
+      JICOFO_COMPONENT_SECRET: CHANGE_ME
+      DOCKER_HOST_ADDRESS: 170.239.87.238
+      JVB_ADVERTISE_IPS: 170.239.87.238
+      ENABLE_XMPP_WEBSOCKET: "0"
+      ENABLE_COLIBRI_WEBSOCKET: "1"
+      DISABLE_STUN: "1"
+      JVB_TCP_HARVESTER_DISABLED: "false"
+      JVB_TCP_PORT: "4443"
+      JVB_TCP_MAPPED_PORT: "4443"
+    ports:
+      - "10000:10000/udp"
+      - "4443:4443"
+    volumes:
+      - jvb_config:/config
+      - jvb_data:/var/lib/jitsi-videobridge
+      - jvb_logs:/var/log/jitsi
+    depends_on:
+      - prosody
+
+  coturn:
+    image: coturn/coturn:latest
+    restart: always
+    network_mode: host
+    command: ["-c", "/etc/coturn/turnserver.conf"]
+    volumes:
+      - ./coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
+      - ./coturn/certs:/etc/coturn/certs:ro
+
+  zabbix-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: CHANGE_ME
+      POSTGRES_DB: zabbix
+    volumes:
+      - zabbix_db_data:/var/lib/postgresql/data
+
+  zabbix-server:
+    image: zabbix/zabbix-server-pgsql:latest
+    ports:
+      - "10051:10051"
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+    environment:
+      DB_SERVER_HOST: zabbix-db
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: CHANGE_ME
+      POSTGRES_DB: zabbix
+      ZBX_JAVAGATEWAY: zabbix-java-gateway
+      ZBX_STARTALERTERS: 3
+    depends_on:
+      - zabbix-db
+      - zabbix-java-gateway
+
+  zabbix-web:
+    image: zabbix/zabbix-web-nginx-pgsql:latest
+    ports:
+      - "8081:8080"
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+    environment:
+      DB_SERVER_HOST: zabbix-db
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: CHANGE_ME
+      POSTGRES_DB: zabbix
+      ZBX_SERVER_HOST: zabbix-server
+      PHP_TZ: America/Santiago
+    depends_on:
+      - zabbix-server
+
+  zabbix-java-gateway:
+    image: zabbix/zabbix-java-gateway:latest
+    ports:
+      - "10052:10052"
+
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_INSTALL_PLUGINS=alexanderzobnin-zabbix-app
+      - GF_SECURITY_ADMIN_PASSWORD=CHANGE_ME
+      - GF_PATHS_PROVISIONING=/etc/grafana/provisioning
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+      - ./grafana/dashboards:/var/lib/grafana/dashboards
+    depends_on:
+      - zabbix-web
+      - db
+
+volumes:
+  postgres_data:
+  zabbix_db_data:
+  grafana_data:
+  jitsi_web_config:
+  jitsi_web_transcripts:
+  jitsi_prosody_config:
+  jitsi_prosody_data:
+  jicofo_config:
+  jvb_config:
+  jvb_data:
+  jvb_logs:

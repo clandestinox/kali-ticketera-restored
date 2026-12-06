@@ -1,0 +1,9 @@
+flask
+flask-sqlalchemy
+flask-cors
+flask-login
+flask-migrate
+psycopg2-binary
+bcrypt
+requests
+gunicorn
